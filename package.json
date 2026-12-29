@@ -1,0 +1,19 @@
+{
+  "name": "signal-melt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "wasm": "cargo build --manifest-path engine/Cargo.toml --release --target wasm32-unknown-unknown --locked && wasm-bindgen engine/target/wasm32-unknown-unknown/release/signal_melt.wasm --target web --out-dir src/wasm",
+    "dev": "npm run wasm && vite",
+    "check": "tsc --noEmit",
+    "build": "npm run wasm && npm run check && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "7.3.1"
+  },
+  "dependencies": {
+    "lucide": "^0.577.0"
+  }
+}

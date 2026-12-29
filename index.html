@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101113">
+  <title>Signal Melt · Live datamosh camera</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Signal<span>Melt</span></h1>
+      <div class="tools">
+        <span class="privacy"><i data-lucide="shield-check"></i>Local only</span>
+        <button id="help" aria-label="Controls and keyboard shortcuts" title="Controls and keyboard shortcuts"><i data-lucide="keyboard"></i></button>
+      </div>
+    </header>
+    <section class="deck" aria-label="Datamosh camera">
+      <div class="screen">
+        <canvas id="preview" width="1280" height="720" aria-label="Processed video preview"></canvas>
+        <div class="hud" aria-hidden="true">
+          <div class="top"><span id="source">DEMO</span><span id="time">00:00:00</span></div>
+          <div class="bottom"><span id="format">H.264</span><span id="rate">30 FPS</span></div>
+          <div class="corners"><i></i><i></i><i></i><i></i></div>
+        </div>
+        <p id="message" role="status"></p>
+      </div>
+      <div class="controls">
+        <div class="sources">
+          <button id="camera" class="primary" aria-keyshortcuts="C"><i data-lucide="video"></i><span>Start camera</span></button>
+          <button id="flip" hidden title="Switch camera" aria-label="Switch camera" aria-keyshortcuts="F"><i data-lucide="switch-camera"></i></button>
+          <button id="demo" aria-keyshortcuts="D"><i data-lucide="pause"></i><span>Demo</span></button>
+        </div>
+        <div class="effects">
+          <button id="hold" aria-pressed="false" aria-keyshortcuts="1" title="Repeat one saved delta frame (1)"><i data-lucide="layers"></i>Hold<kbd>1</kbd></button>
+          <button id="smear" aria-pressed="false" aria-keyshortcuts="2" title="Repeat each new delta frame (2)"><i data-lucide="waves"></i>Smear<kbd>2</kbd></button>
+          <button id="freeze" aria-pressed="false" aria-keyshortcuts="3" title="Freeze the preview, then release (3)"><i data-lucide="snowflake"></i>Freeze<kbd>3</kbd></button>
+          <button id="reset" aria-keyshortcuts="R" title="Reset with a fresh keyframe (R)"><i data-lucide="rotate-ccw"></i>Reset</button>
+        </div>
+        <div class="capture">
+          <button id="mic" title="Include microphone in recording" aria-label="Include microphone in recording" aria-pressed="false" aria-keyshortcuts="M"><i data-lucide="mic-off"></i></button>
+          <button id="record" aria-keyshortcuts="Space"><i aria-hidden="true"></i><span>Record</span></button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <video id="cameraFeed" autoplay muted playsinline hidden></video>
+  <dialog id="shortcuts" aria-labelledby="keys">
+    <form method="dialog"><button aria-label="Close"><i data-lucide="x"></i></button></form>
+    <h2 id="keys">Controls</h2>
+    <p>Tap an effect again to release it. Reset sends a new keyframe to clear the glitch.</p>
+    <dl>
+      <dt><kbd>1</kbd> Hold</dt><dd>Loop one saved delta frame</dd>
+      <dt><kbd>2</kbd> Smear</dt><dd>Repeat each incoming delta</dd>
+      <dt><kbd>3</kbd> Freeze</dt><dd>Withhold frames until released</dd>
+      <dt><kbd>R</kbd> Reset</dt><dd>Restore a clean picture</dd>
+      <dt><kbd>C</kbd> Camera</dt><dd>Start or stop the camera</dd>
+      <dt><kbd>F</kbd> Flip</dt><dd>Switch front and rear cameras</dd>
+      <dt><kbd>D</kbd> Demo</dt><dd>Play or pause the demo</dd>
+      <dt><kbd>M</kbd> Mic</dt><dd>Include audio when recording</dd>
+      <dt><kbd>Space</kbd> Record</dt><dd>Start or stop recording</dd>
+    </dl>
+    <p>Video and audio stay on this device. The mic starts only when you record with audio enabled.</p>
+  </dialog>
+  <dialog id="clip" aria-labelledby="title">
+    <form method="dialog"><button aria-label="Close"><i data-lucide="x"></i></button></form>
+    <h2 id="title">Your recording</h2>
+    <video id="playback" controls playsinline></video>
+    <a id="download" class="primary" download><i data-lucide="download"></i>Download video</a>
+  </dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
