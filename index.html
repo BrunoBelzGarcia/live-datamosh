@@ -3,72 +3,96 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101113">
-  <title>Signal Melt · Live datamosh camera</title>
+  <meta name="theme-color" content="#151516">
+  <title>blurr · Live datamosh camera</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
-  <main>
-    <header>
-      <h1><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Signal<span>Melt</span></h1>
-      <div class="tools">
-        <span class="privacy"><i data-lucide="shield-check"></i>Local only</span>
-        <button id="help" aria-label="Controls and keyboard shortcuts" title="Controls and keyboard shortcuts"><i data-lucide="keyboard"></i></button>
+  <main aria-label="blurr">
+    <section class="screen" aria-label="Viewfinder">
+      <canvas id="preview" width="1280" height="720" aria-label="Processed video preview" hidden></canvas>
+      <canvas id="input" aria-hidden="true" hidden></canvas>
+      <div id="launch">
+        <div class="corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <button id="camera" class="primary" aria-keyshortcuts="V" disabled>
+          <i data-lucide="video"></i>Start camera<kbd>V</kbd>
+        </button>
+        <button id="demo" aria-keyshortcuts="D" disabled>
+          <i data-lucide="play"></i>Try demo<kbd>D</kbd>
+        </button>
       </div>
-    </header>
-    <section class="deck" aria-label="Datamosh camera">
-      <div class="screen">
-        <canvas id="preview" width="1280" height="720" aria-label="Processed video preview"></canvas>
-        <div class="hud" aria-hidden="true">
-          <div class="top"><span id="source">DEMO</span><span id="time">00:00:00</span></div>
-          <div class="bottom"><span id="format">H.264</span><span id="rate">30 FPS</span></div>
-          <div class="corners"><i></i><i></i><i></i><i></i></div>
-        </div>
-        <p id="message" role="status"></p>
-      </div>
-      <div class="controls">
-        <div class="sources">
-          <button id="camera" class="primary" aria-keyshortcuts="C"><i data-lucide="video"></i><span>Start camera</span></button>
-          <button id="flip" hidden title="Switch camera" aria-label="Switch camera" aria-keyshortcuts="F"><i data-lucide="switch-camera"></i></button>
-          <button id="demo" aria-keyshortcuts="D"><i data-lucide="pause"></i><span>Demo</span></button>
-        </div>
-        <div class="effects">
-          <button id="hold" aria-pressed="false" aria-keyshortcuts="1" title="Repeat one saved delta frame (1)"><i data-lucide="layers"></i>Hold<kbd>1</kbd></button>
-          <button id="smear" aria-pressed="false" aria-keyshortcuts="2" title="Repeat each new delta frame (2)"><i data-lucide="waves"></i>Smear<kbd>2</kbd></button>
-          <button id="freeze" aria-pressed="false" aria-keyshortcuts="3" title="Freeze the preview, then release (3)"><i data-lucide="snowflake"></i>Freeze<kbd>3</kbd></button>
-          <button id="reset" aria-keyshortcuts="R" title="Reset with a fresh keyframe (R)"><i data-lucide="rotate-ccw"></i>Reset</button>
-        </div>
-        <div class="capture">
-          <button id="mic" title="Include microphone in recording" aria-label="Include microphone in recording" aria-pressed="false" aria-keyshortcuts="M"><i data-lucide="mic-off"></i></button>
-          <button id="record" aria-keyshortcuts="Space"><i aria-hidden="true"></i><span>Record</span></button>
-        </div>
-      </div>
+      <div id="recording" hidden><span id="recLabel">REC</span><time id="time">00:00:00</time></div>
+      <video id="playback" controls playsinline hidden></video>
+      <p id="message" role="status"></p>
+      <section id="tuning" aria-label="Effect settings" hidden>
+        <label for="amount">Stretch amount</label>
+        <select id="amount">
+          <option value="2">2×</option><option value="3">3×</option><option value="4" selected>4×</option>
+          <option value="5">5×</option><option value="6">6×</option>
+        </select>
+        <label for="duration">Burst duration</label>
+        <select id="duration">
+          <option value="100">100 ms</option><option value="250">250 ms</option>
+          <option value="400" selected>400 ms</option><option value="750">750 ms</option>
+          <option value="1000">1 s</option><option value="2000">2 s</option>
+        </select>
+        <label for="autoClean">Auto-clean</label>
+        <select id="autoClean">
+          <option value="0" selected>Off</option><option value="1000">1 s</option>
+          <option value="3000">3 s</option><option value="5000">5 s</option>
+          <option value="10000">10 s</option><option value="30000">30 s</option>
+        </select>
+        <label class="skip"><input id="skipBreak" type="checkbox" checked>Skip Break while recording</label>
+      </section>
     </section>
+    <div class="strip">
+      <h1><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>blurr</h1>
+      <div id="controls">
+        <div class="capture" role="group" aria-label="Camera and recording">
+          <button id="record" aria-keyshortcuts="Space" title="Start or stop recording (Space)"><i aria-hidden="true"></i><span>Record</span></button>
+          <button id="mic" title="Include microphone in recording (M)" aria-label="Include microphone in recording" aria-pressed="false" aria-keyshortcuts="M"><i data-lucide="mic-off"></i></button>
+          <button id="flip" title="Switch camera (F)" aria-label="Switch camera" aria-keyshortcuts="F"><i data-lucide="switch-camera"></i></button>
+          <button id="source" title="Switch to demo (D)" aria-keyshortcuts="D"><i data-lucide="play"></i><span>Demo</span></button>
+          <button id="stop" title="Stop camera (V)" aria-label="Stop camera" aria-keyshortcuts="V"><i data-lucide="power"></i></button>
+        </div>
+        <div class="effects" role="group" aria-label="Effects">
+          <button id="stretch" aria-pressed="false" aria-keyshortcuts="S" title="Repeat incoming frames (S)"><i data-lucide="waves"></i>Stretch<kbd>S</kbd></button>
+          <button id="glide" aria-pressed="false" aria-keyshortcuts="G" title="Replay the last delta (G)"><i data-lucide="layers"></i>Glide<kbd>G</kbd></button>
+          <button id="break" aria-pressed="false" aria-keyshortcuts="B" title="Hold the picture with a live overlay (B)"><i data-lucide="pause"></i>Break<kbd>B</kbd></button>
+          <button id="clean" aria-keyshortcuts="C" title="Clear effects and request a fresh keyframe (C)"><i data-lucide="rotate-ccw"></i>Clean<kbd>C</kbd></button>
+          <button id="burst" aria-pressed="false" aria-keyshortcuts="X" title="Short Stretch burst (X)"><i data-lucide="zap"></i>Burst<kbd>X</kbd></button>
+          <button id="compare" aria-pressed="false" aria-keyshortcuts="A" title="Hold to see the clean feed (A)"><i data-lucide="eye"></i>Compare<kbd>A</kbd></button>
+          <button id="settings" aria-expanded="false" aria-controls="tuning" title="Effect settings" aria-label="Effect settings"><i data-lucide="sliders-horizontal"></i></button>
+        </div>
+      </div>
+      <div id="clip" role="group" aria-label="Recording" hidden>
+        <button id="back" aria-keyshortcuts="Escape"><i data-lucide="arrow-left"></i>Back to live</button>
+        <a id="download" class="primary" download><i data-lucide="download"></i>Download</a>
+      </div>
+      <button id="help" aria-label="Controls and keyboard shortcuts" title="Controls and keyboard shortcuts"><i data-lucide="keyboard"></i></button>
+    </div>
   </main>
   <video id="cameraFeed" autoplay muted playsinline hidden></video>
   <dialog id="shortcuts" aria-labelledby="keys">
     <form method="dialog"><button aria-label="Close"><i data-lucide="x"></i></button></form>
     <h2 id="keys">Controls</h2>
-    <p>Tap an effect again to release it. Reset sends a new keyframe to clear the glitch.</p>
+    <p>Hold a key or mouse button to perform. Tap on touchscreens to toggle. Break takes priority over Glide, then Stretch. Compare works over any effect.</p>
     <dl>
-      <dt><kbd>1</kbd> Hold</dt><dd>Loop one saved delta frame</dd>
-      <dt><kbd>2</kbd> Smear</dt><dd>Repeat each incoming delta</dd>
-      <dt><kbd>3</kbd> Freeze</dt><dd>Withhold frames until released</dd>
-      <dt><kbd>R</kbd> Reset</dt><dd>Restore a clean picture</dd>
-      <dt><kbd>C</kbd> Camera</dt><dd>Start or stop the camera</dd>
+      <dt><kbd>S</kbd> Stretch</dt><dd>Repeat incoming predictions</dd>
+      <dt><kbd>G</kbd> Glide</dt><dd>Loop the last delta frame</dd>
+      <dt><kbd>B</kbd> Break</dt><dd>Hold the image and reposition</dd>
+      <dt><kbd>C</kbd> Clean</dt><dd>Restore a clean picture</dd>
+      <dt><kbd>X</kbd> Burst</dt><dd>Trigger a timed Stretch</dd>
+      <dt><kbd>A</kbd> Compare</dt><dd>Peek at the clean feed</dd>
+      <dt><kbd>V</kbd> Camera</dt><dd>Start or stop the camera</dd>
       <dt><kbd>F</kbd> Flip</dt><dd>Switch front and rear cameras</dd>
-      <dt><kbd>D</kbd> Demo</dt><dd>Play or pause the demo</dd>
+      <dt><kbd>D</kbd> Demo</dt><dd>Start, pause or resume the demo</dd>
       <dt><kbd>M</kbd> Mic</dt><dd>Include audio when recording</dd>
       <dt><kbd>Space</kbd> Record</dt><dd>Start or stop recording</dd>
+      <dt><kbd>Esc</kbd> Playback</dt><dd>Return to the live preview</dd>
     </dl>
     <p>Video and audio stay on this device. The mic starts only when you record with audio enabled.</p>
-  </dialog>
-  <dialog id="clip" aria-labelledby="title">
-    <form method="dialog"><button aria-label="Close"><i data-lucide="x"></i></button></form>
-    <h2 id="title">Your recording</h2>
-    <video id="playback" controls playsinline></video>
-    <a id="download" class="primary" download><i data-lucide="download"></i>Download video</a>
   </dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>

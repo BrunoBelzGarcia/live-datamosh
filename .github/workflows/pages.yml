@@ -1,0 +1,57 @@
+name: Camera Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Rust and matching wasm-bindgen CLI
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          archive=wasm-bindgen-0.2.131-x86_64-unknown-linux-musl
+          curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/$archive.tar.gz" -o bindgen.tar.gz
+          echo '98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862  bindgen.tar.gz' | sha256sum -c -
+          tar -xzf bindgen.tar.gz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
+      - run: cargo test --manifest-path engine/Cargo.toml --locked
+      - run: npm ci
+      - run: npm run build -- --base=/live-datamosh/
+      - name: Package site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+      - name: Explain skipped deployment
+        if: ${{ !github.event.repository.has_pages }}
+        run: echo "Enable Settings → Pages → Source → GitHub Actions and rerun this workflow to publish." >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    if: github.event.repository.has_pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish camera
+        id: deployment
+        uses: actions/deploy-pages@v4

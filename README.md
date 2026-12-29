@@ -1,19 +1,26 @@
-# Signal Melt
+# blurr
 
-A live H.264 datamosh camera. The animated lake demo starts automatically. Select **Start camera** to use a webcam. **Stop camera** releases the stream and returns to the demo. Video and audio stay on your device.
+[Open Live Camera](https://brunobelzgarcia.github.io/live-datamosh/) · Requires GitHub Pages to be enabled for this private repository.
+
+A live H.264 datamosh camera. Select **Start camera** to use a webcam or **Try demo** to animate the lake. The power button stops the source and returns to the viewfinder. Video and audio stay on your device.
 
 | Control | Shortcut | Action |
 | --- | --- | --- |
-| Hold | 1 | Save the next delta and replay it twice per input frame |
-| Smear | 2 | Send each incoming delta up to three times |
-| Freeze | 3 | Keep capturing while withholding chunks. Release to resume prediction against the frozen image |
-| Reset | R | Clear the effect, replace the decoder and request a keyframe |
-| Camera / Flip | C / F | Start or stop the camera, or switch facing direction |
+| Stretch | S | Repeat each incoming delta four times by default |
+| Glide | G | Replay the last usable delta on each new frame |
+| Break | B | Hold the processed picture with a faint live overlay |
+| Clean | C | Clear effects, replace the decoder and request a keyframe |
+| Burst | X | Trigger a short Stretch |
+| Compare | A | Hold to see the clean feed during processing |
+| Camera / Flip | V / F | Start or stop the camera, or switch facing direction |
 | Demo | D | Return to the demo or pause and resume it |
 | Mic | M | Opt in to audio for the next recording |
 | Record | Space | Start or stop recording, then play or download the clip |
+| Back to live | Esc | Return from playback to the preview |
 
-Tap an active effect again to release it. Move the camera or a subject to give the encoder motion to replay. Reset restores the picture immediately on the next keyframe.
+Hold S, G or B or their mouse buttons. Break takes priority over Glide, then Stretch. Releasing a key restores the highest-priority effect still held. On touchscreens, tap to toggle one effect at a time. A new manual effect cancels Burst. Clean clears the held controls and restores the picture on the next keyframe.
+
+The settings button controls Stretch (2–6 passes, limited by available decoder capacity), Burst duration (100 ms–2 s) and Auto-clean (off by default). Auto-clean counts continuous time across effects. Skip Break while recording defaults to on and pauses audio and video together. Turn it off to record the held image with continuous audio. The live overlay and Compare are preview-only.
 
 ## Setup
 
@@ -34,15 +41,17 @@ cargo clippy --manifest-path engine/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path engine/Cargo.toml
 ```
 
+The [Pages workflow](.github/workflows/pages.yml) builds `main` for `/live-datamosh/`. On a plan that supports private Pages, select **Settings → Pages → Build and deployment → Source → GitHub Actions**, then run **Actions → Camera Pages → Run workflow**. Without Pages the workflow builds the artifact and skips deployment.
+
 ## Browser support
 
-Tested in Chrome 159 on Windows. The app checks both WebCodecs directions for H.264 Constrained Baseline at 720p, then 360p. Support and glitch behavior depend on the browser and device codec. Some decoders reject repeated predictions and trigger a fresh keyframe. Recording requires canvas capture and MediaRecorder. The filename follows the recorder's actual container. On narrow screens the preview shows a center crop of the full widescreen recording.
+Tested in Chrome 159 on Windows. The app checks both WebCodecs directions for H.264 Constrained Baseline at 720p, then 360p. Support and glitch behavior depend on the browser and device codec. Some decoders reject repeated predictions and trigger a fresh keyframe. Recording requires canvas capture and MediaRecorder. The filename follows the recorder's actual container. Portrait cameras use a vertical canvas where supported. On narrow screens the demo shows a center crop of the full widescreen recording.
 
 ## How it works
 
 [TypeScript](src/pipeline.ts) draws the camera or [procedural demo](src/demo.ts) into a capture canvas. WebCodecs encodes Annex B H.264. The [Rust engine](engine/src/lib.rs) decides which chunks to drop, repeat or replace and assigns increasing timestamps. For progressive Baseline streams with picture order type 2, [slice numbering](engine/src/avc.rs) keeps repeated predictions decodable on stricter implementations.
 
-The encoder admits two queued frames and the decoder gets up to six queued chunks. Reset discards stale encoder output and waits for a fresh keyframe. Decoded frames are drawn to the preview and closed promptly. [Recording](src/recording.ts) captures that canvas with optional microphone audio.
+The encoder admits two queued frames and the decoder gets up to six queued chunks. Clean discards stale encoder output and waits for a fresh keyframe. Decoded frames are drawn to the preview and closed promptly. [Recording](src/recording.ts) captures that canvas with optional microphone audio.
 
 ## References
 

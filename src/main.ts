@@ -1,21 +1,26 @@
-import { createIcons, Download, Keyboard, Layers, Mic, MicOff, Pause, Play, RotateCcw, ShieldCheck, Snowflake, Square, SwitchCamera, Video, Waves, X } from 'lucide'
-import init, { Effect } from './wasm/signal_melt'
+import { createIcons, ArrowLeft, Check, Download, Eye, Keyboard, Layers, Mic, MicOff, Pause, Play, Power, RotateCcw, SlidersHorizontal, SwitchCamera, Video, Waves, X, Zap } from 'lucide'
+import init, { Effect } from './wasm/blurr'
 import { createDemo } from './demo'
 import { codecConfig, Pipeline, unsupported } from './pipeline'
-import { canRecord, extension, record, stopTracks } from './recording'
+import { canRecord, extension, record, Recording, stopTracks } from './recording'
 
-const icons = { Download, Keyboard, Layers, Mic, MicOff, Pause, Play, RotateCcw, ShieldCheck, Snowflake, Square, SwitchCamera, Video, Waves, X }
+const icons = { ArrowLeft, Check, Download, Eye, Keyboard, Layers, Mic, MicOff, Pause, Play, Power, RotateCcw, SlidersHorizontal, SwitchCamera, Video, Waves, X, Zap }
 createIcons({ icons })
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const button = (id: string) => get<HTMLButtonElement>(id)
 const canvas = get<HTMLCanvasElement>('preview')
+const input = get<HTMLCanvasElement>('input')
+const tuning = get('tuning')
+const skipBreak = get<HTMLInputElement>('skipBreak')
+const setting = (id: string) => Number(get<HTMLSelectElement>(id).value)
 const feed = get<HTMLVideoElement>('cameraFeed')
 const playback = get<HTMLVideoElement>('playback')
-const clip = get<HTMLDialogElement>('clip')
 const shortcuts = get<HTMLDialogElement>('shortcuts')
-const effects = { hold: Effect.Hold, smear: Effect.Smear, freeze: Effect.Freeze }
-const demo = createDemo()
+const effects = { stretch: Effect.Stretch, glide: Effect.Glide, break: Effect.Break }
+const effectIcons = { stretch: 'waves', glide: 'layers', break: 'pause' }
+let demo: ReturnType<typeof createDemo> | undefined
+let config: VideoEncoderConfig | undefined
 let pipeline: Pipeline | undefined
 let camera: MediaStream | undefined
 let facing = 'user'
@@ -23,13 +28,10 @@ let paused = false
 let busy = false
 let ready = false
 let mic = false
-let recorder: MediaRecorder | undefined
-let recordingAt = 0
-let startTime = performance.now()
-let frameCount = 0
-let lastRate = startTime
+let recorder: Recording | undefined
 let messageTimer = 0
 let clipUrl = ''
+let reviewing = false
 let generation = 0
 
 function message(text: string, transient = false) {
@@ -50,29 +52,55 @@ function setIcon(id: string, name: string, label?: string) {
 }
 
 function update() {
-  const running = !!pipeline && !paused && !busy
-  const recording = !!recorder
-  button('camera').disabled = busy || (recording && !camera) || !pipeline
-  button('demo').disabled = busy || recording || !pipeline
-  button('flip').hidden = !camera
-  button('flip').disabled = busy || recording
-  setIcon('camera', camera ? 'square' : 'video', camera ? 'Stop camera' : 'Start camera')
-  setIcon('demo', camera || paused ? 'play' : 'pause', paused ? 'Play demo' : 'Demo')
-  button('demo').setAttribute('aria-label', camera ? 'Switch to demo' : paused ? 'Play demo' : 'Pause demo')
+  const live = !!pipeline
+  const running = live && !paused && !busy && !reviewing
+  const breaking = pipeline?.effect === Effect.Break
+  const comparing = !!pipeline?.comparing
+  recorder?.skip(breaking && skipBreak.checked)
+  const recording = !!recorder && recorder.state !== 'inactive'
+  const skipping = recorder?.state === 'paused'
+  get('recLabel').textContent = skipping ? 'Skipping Break' : 'REC'
+  get('recording').classList.toggle('skipping', skipping)
+  get('launch').hidden = live || reviewing
+  canvas.hidden = !live || reviewing
+  canvas.classList.toggle('demo', !camera)
+  input.hidden = !running || (!breaking && !comparing)
+  input.classList.toggle('demo', !camera)
+  input.classList.toggle('compare', comparing)
+  playback.hidden = !reviewing
+  get('controls').hidden = reviewing
+  get('clip').hidden = !reviewing
+  get('recording').hidden = !recording
+  button('camera').disabled = button('demo').disabled = busy || !config
+  button('stop').disabled = !live || busy
+  button('stop').title = camera ? 'Stop camera (V)' : 'Stop demo (V)'
+  button('stop').setAttribute('aria-label', camera ? 'Stop camera' : 'Stop demo')
+  button('flip').disabled = !live || busy || !!recorder
+  button('flip').title = camera ? 'Switch camera (F)' : 'Start camera (V)'
+  button('flip').setAttribute('aria-label', camera ? 'Switch camera' : 'Start camera')
+  setIcon('flip', camera ? 'switch-camera' : 'video')
+  button('source').disabled = !live || busy || !!recorder
+  setIcon('source', camera || paused || !live ? 'play' : 'pause', camera || !live ? 'Demo' : paused ? 'Resume' : 'Pause')
+  button('source').title = camera ? 'Switch to demo (D)' : paused ? 'Resume demo (D)' : 'Pause demo (D)'
   for (const [id, effect] of Object.entries(effects)) {
+    setIcon(id, pipeline?.effect === effect ? 'check' : effectIcons[id as keyof typeof effectIcons])
     button(id).setAttribute('aria-pressed', String(pipeline?.effect === effect))
     button(id).disabled = !running
   }
-  button('reset').disabled = !running
-  button('mic').disabled = !canRecord || !running || recording
+  button('clean').disabled = !running
+  button('compare').disabled = !running
+  button('compare').setAttribute('aria-pressed', String(comparing))
+  button('burst').disabled = !running
+  button('burst').setAttribute('aria-pressed', String(pipeline?.effect === Effect.Burst))
+  button('settings').disabled = !live || busy
+  if (!live || reviewing) showTuning(false)
+  button('mic').disabled = !canRecord || !running || !!recorder
   button('mic').setAttribute('aria-pressed', String(mic))
   setIcon('mic', mic ? 'mic' : 'mic-off')
-  button('record').disabled = !canRecord || !running || !ready
+  button('record').disabled = !canRecord || !running || !ready || recorder?.state === 'inactive'
   button('record').classList.toggle('active', recording)
   button('record').querySelector('span')!.textContent = recording ? 'Stop' : 'Record'
   if (!canRecord) button('record').title = 'Canvas recording is unavailable in this browser.'
-  get('source').textContent = recording ? 'REC' : camera ? 'CAM' : paused ? 'PAUSED' : 'DEMO'
-  get('source').classList.toggle('recording', recording)
 }
 
 function onFrame() {
@@ -80,7 +108,6 @@ function onFrame() {
     ready = true
     update()
   }
-  frameCount++
 }
 
 function stopCamera() {
@@ -89,17 +116,45 @@ function stopCamera() {
   feed.srcObject = null
 }
 
-function useDemo() {
+function closeSource() {
   stopRecording()
   stopCamera()
-  paused = false
+  pipeline?.close()
+  pipeline = undefined
   ready = false
-  startTime = performance.now()
-  pipeline?.reset()
+  paused = false
   update()
 }
 
+function startSource(settings: VideoEncoderConfig) {
+  ready = false
+  paused = false
+  pipeline?.close()
+  pipeline = new Pipeline(settings, canvas, input, onFrame, recovered => {
+    if (recovered) message('Decoder recovered with a fresh keyframe.', true)
+    update()
+  }, error => {
+    closeSource()
+    message(error)
+  })
+  configure()
+}
+
+function useDemo() {
+  if (!config || busy) return
+  stopCamera()
+  demo ??= createDemo()
+  message('')
+  try {
+    startSource(config)
+  } catch {
+    closeSource()
+    message(unsupported)
+  }
+}
+
 async function startCamera(switching: boolean) {
+  if (!config || busy) return
   if (!navigator.mediaDevices?.getUserMedia) {
     message('Camera access requires HTTPS or localhost.', true)
     return
@@ -129,23 +184,23 @@ async function startCamera(switching: boolean) {
     facing = settings.facingMode ?? target
     track.onended = () => {
       if (stream === camera) {
-        useDemo()
-        message('Camera disconnected. Playing demo.', true)
+        closeSource()
+        message('Camera disconnected.', true)
       }
     }
     feed.srcObject = stream
     await feed.play()
+    const portrait = feed.videoHeight > feed.videoWidth
+    const format = portrait ? await codecConfig(true).catch(() => config!) : config
     if (stream !== camera) return
-    paused = false
-    ready = false
-    startTime = performance.now()
-    pipeline?.reset()
+    startSource(format)
     message(switching && previous && previous === settings.deviceId ? 'Only one camera is available.' : '', true)
   } catch (error) {
     if (session !== generation) return
-    useDemo()
+    stopCamera()
+    if (switching) closeSource()
     const denied = error instanceof DOMException && error.name === 'NotAllowedError'
-    message(denied ? 'Camera permission denied. Playing demo.' : 'Camera unavailable. Playing demo.', true)
+    message(denied ? 'Camera permission denied.' : 'Camera unavailable. Try the demo.', true)
   } finally {
     if (session === generation) {
       busy = false
@@ -169,34 +224,49 @@ function captureCamera(ctx: CanvasRenderingContext2D) {
 }
 
 function tick(now: number) {
-  if (!pipeline) return
   requestAnimationFrame(tick)
-  if (paused || busy) return
+  if (!pipeline || paused || busy || reviewing) return
   if (!camera || feed.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-    pipeline.capture(now, camera ? captureCamera : ctx => demo(ctx, now / 1000))
+    pipeline.capture(now, camera ? captureCamera : ctx => demo!(ctx, now / 1000))
   }
+  if (!recorder) return
   // Canvas capture emits a frame only when the surface is updated.
-  if (recorder && pipeline.effect === Effect.Freeze) {
-    canvas.getContext('2d')!.drawImage(canvas, 0, 0)
-  }
-  const elapsed = Math.max(0, now - (recorder ? recordingAt : startTime))
+  if (pipeline.effect === Effect.Break && recorder.state === 'recording') canvas.getContext('2d')!.drawImage(canvas, 0, 0)
+  const elapsed = recorder.elapsed(now)
   get('time').textContent = new Date(elapsed).toISOString().slice(11, 19)
-  if (now - lastRate >= 1000) {
-    get('rate').textContent = Math.round(frameCount * 1000 / (now - lastRate)) + ' FPS'
-    lastRate = now
-    frameCount = 0
-  }
 }
 
 function stopRecording() {
-  if (recorder && recorder.state !== 'inactive') recorder.stop()
+  if (recorder && recorder.state !== 'inactive') {
+    recorder.stop()
+    update()
+  }
+}
+
+function showClip(blob: Blob) {
+  if (clipUrl) URL.revokeObjectURL(clipUrl)
+  clipUrl = URL.createObjectURL(blob)
+  playback.src = clipUrl
+  playback.classList.toggle('demo', canvas.classList.contains('demo'))
+  const link = get<HTMLAnchorElement>('download')
+  link.href = clipUrl
+  link.download = 'blurr-' + Date.now() + '.' + extension(blob.type)
+  if (shortcuts.open) shortcuts.close()
+  reviewing = true
+  update()
+  button('back').focus({ preventScroll: true })
+}
+
+function backToLive() {
+  playback.pause()
+  reviewing = false
+  pipeline?.reset()
+  update()
+  button(pipeline ? 'record' : 'camera').focus({ preventScroll: true })
 }
 
 async function toggleRecording() {
-  if (recorder) {
-    stopRecording()
-    return
-  }
+  if (recorder) return stopRecording()
   const session = generation
   busy = true
   update()
@@ -204,26 +274,18 @@ async function toggleRecording() {
     const active = await record(canvas, mic, blob => {
       if (session !== generation) return
       recorder = undefined
-      update()
-      if (!blob) {
+      if (blob) showClip(blob)
+      else {
         message('Recording failed. Try again.', true)
-        return
+        update()
       }
-      if (clipUrl) URL.revokeObjectURL(clipUrl)
-      clipUrl = URL.createObjectURL(blob)
-      playback.src = clipUrl
-      const link = get<HTMLAnchorElement>('download')
-      link.href = clipUrl
-      link.download = 'signal-melt-' + Date.now() + '.' + extension(blob.type)
-      if (shortcuts.open) shortcuts.close()
-      clip.showModal()
     })
     if (generation !== session) {
       active.stop()
       return
     }
     recorder = active
-    recordingAt = performance.now()
+    get('time').textContent = '00:00:00'
     message('')
   } catch {
     if (session === generation) message(mic ? 'Unable to record audio. Check microphone access or switch the mic off.' : 'Unable to start recording.', true)
@@ -235,23 +297,23 @@ async function toggleRecording() {
   }
 }
 
-button('camera').onclick = () => camera ? useDemo() : startCamera(false)
-button('flip').onclick = () => startCamera(true)
-button('demo').onclick = () => {
+button('camera').onclick = () => startCamera(false)
+button('demo').onclick = useDemo
+button('flip').onclick = () => startCamera(!!camera)
+button('stop').onclick = closeSource
+button('source').onclick = () => {
   if (camera) return useDemo()
   paused = !paused
   if (!paused) pipeline?.reset()
   update()
 }
-for (const [id, effect] of Object.entries(effects)) {
-  button(id).onclick = () => {
-    pipeline?.toggle(effect)
-    update()
-  }
-}
-button('reset').onclick = () => {
+button('clean').onclick = () => {
   message('')
   pipeline?.reset()
+  update()
+}
+button('burst').onclick = () => {
+  pipeline?.burst(setting('duration'))
   update()
 }
 button('mic').onclick = () => {
@@ -259,47 +321,130 @@ button('mic').onclick = () => {
   update()
 }
 button('record').onclick = toggleRecording
-button('help').onclick = () => shortcuts.showModal()
-clip.onclose = () => playback.pause()
-const keys: Record<string, string> = { '1': 'hold', '2': 'smear', '3': 'freeze', r: 'reset', c: 'camera', d: 'demo', f: 'flip', m: 'mic', ' ': 'record' }
-window.onkeydown = event => {
-  if (event.ctrlKey || event.metaKey || event.altKey || shortcuts.open || clip.open) return
-  if (event.key === ' ' && event.target instanceof HTMLButtonElement && event.target.matches(':focus-visible')) return
-  const id = keys[event.key.toLowerCase()]
-  if (!id || button(id).disabled || button(id).hidden) return
-  event.preventDefault()
-  if (!event.repeat) button(id).click()
+button('help').onclick = () => {
+  releaseAll()
+  showTuning(false)
+  shortcuts.showModal()
 }
+button('back').onclick = backToLive
+
+function configure() {
+  pipeline?.configure(setting('amount'), setting('autoClean'))
+  update()
+}
+
+function showTuning(open: boolean) {
+  tuning.hidden = !open
+  button('settings').setAttribute('aria-expanded', String(open))
+}
+
+button('settings').onclick = () => showTuning(tuning.hidden)
+tuning.onchange = configure
+document.addEventListener('pointerdown', event => {
+  if (!tuning.contains(event.target as Node) && !button('settings').contains(event.target as Node)) {
+    showTuning(false)
+  }
+})
+
+function releaseAll() {
+  pipeline?.release()
+  update()
+}
+
+const pads = { ...effects, compare: undefined }
+type Pad = keyof typeof pads
+
+function perform(id: Pad, down: boolean, toggle = false) {
+  if (!pipeline || (down && button(id).disabled)) return
+  const effect = pads[id]
+  if (effect === undefined) pipeline.compare(down)
+  else if (toggle) pipeline.toggle(effect)
+  else pipeline.hold(effect, down)
+  update()
+}
+
+for (const id of Object.keys(pads) as Pad[]) {
+  const control = button(id)
+  control.onpointerdown = event => {
+    if (event.button !== 0) return
+    if (event.pointerType === 'touch' && id !== 'compare') return
+    control.setPointerCapture(event.pointerId)
+    perform(id, true)
+  }
+  control.onpointercancel = () => perform(id, false)
+  control.onpointerup = event => {
+    if (event.pointerType === 'touch' && id !== 'compare') {
+      if (document.elementFromPoint(event.clientX, event.clientY)?.closest('button') === control) perform(id, true, true)
+    } else {
+      perform(id, false)
+    }
+  }
+  control.onclick = event => {
+    // Native keyboard and assistive clicks have no preceding pointer event.
+    if (event.detail === 0) {
+      perform(id, id === 'compare' ? !pipeline?.comparing : true, true)
+    }
+  }
+}
+
+const padKeys: Record<string, Pad> = {
+  s: 'stretch', g: 'glide', b: 'break', a: 'compare',
+  '1': 'glide', '2': 'stretch', '3': 'break',
+}
+const keys: Record<string, string> = { c: 'clean', r: 'clean', x: 'burst', f: 'flip', m: 'mic', ' ': 'record' }
+window.onkeydown = event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || shortcuts.open) return
+  if (reviewing) {
+    if (event.key === 'Escape') backToLive()
+    return
+  }
+  if (event.key === 'Escape' && !tuning.hidden) {
+    showTuning(false)
+    button('settings').focus()
+    return
+  }
+  const target = event.target
+  if (target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'))) return
+  if (event.key === ' ' && target instanceof HTMLButtonElement && target.matches(':focus-visible')) return
+  const key = event.key.toLowerCase()
+  const pad = padKeys[key]
+  const id = key === 'd' ? (pipeline ? 'source' : 'demo')
+    : key === 'v' ? (camera ? 'stop' : pipeline ? 'flip' : 'camera')
+    : pad ?? keys[key]
+  if (!id || button(id).disabled) return
+  event.preventDefault()
+  if (event.repeat) return
+  if (document.activeElement instanceof HTMLButtonElement && document.activeElement !== button(id)) {
+    document.activeElement.blur()
+  }
+  if (pad) perform(pad, true)
+  else button(id).click()
+}
+window.onkeyup = event => {
+  const pad = padKeys[event.key.toLowerCase()]
+  if (pad) perform(pad, false)
+}
+window.onblur = releaseAll
 
 function shutdown() {
   generation++
-  stopRecording()
+  closeSource()
   recorder = undefined
-  stopCamera()
-  pipeline?.close()
-  pipeline = undefined
-  ready = false
-  paused = false
-  mic = false
   busy = false
+  mic = false
+  reviewing = false
+  playback.pause()
+  config = undefined
   update()
 }
 
 async function start() {
   const session = generation
   try {
-    const [config] = await Promise.all([codecConfig(), init()])
+    const [settings] = await Promise.all([codecConfig(), init()])
     if (session !== generation) return
-    pipeline = new Pipeline(config, canvas, onFrame, () => {
-      message('Decoder recovered with a fresh keyframe.', true)
-      update()
-    }, error => {
-      shutdown()
-      message(error)
-    })
-    get('format').textContent = config.height + 'P  ·  H.264'
+    config = settings
     update()
-    requestAnimationFrame(tick)
   } catch {
     message(unsupported)
   }
@@ -308,4 +453,5 @@ async function start() {
 window.addEventListener('pagehide', shutdown)
 window.addEventListener('pageshow', event => { if (event.persisted) void start() })
 update()
+requestAnimationFrame(tick)
 void start()

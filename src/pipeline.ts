@@ -1,14 +1,16 @@
-import { Effect, Engine } from './wasm/signal_melt'
+import { Effect, Engine } from './wasm/blurr'
 
 export const unsupported = 'This browser needs WebCodecs with H.264 encoding and decoding. Try an updated browser on HTTPS or localhost.'
 
-export async function codecConfig() {
+export async function codecConfig(portrait = false) {
   if (!window.isSecureContext || !window.VideoEncoder || !window.VideoDecoder) throw Error(unsupported)
-  for (const width of [1280, 640]) {
+  for (const size of [1280, 640]) {
+    const width = portrait ? size * 9 / 16 : size
+    const height = portrait ? size : size * 9 / 16
     for (const hardwareAcceleration of ['no-preference', 'prefer-software'] as const) {
       const config = {
-        codec: 'avc1.42E01F', width, height: width * 9 / 16, hardwareAcceleration,
-        framerate: 30, bitrate: width === 1280 ? 4_000_000 : 1_600_000,
+        codec: 'avc1.42E01F', width, height, hardwareAcceleration,
+        framerate: 30, bitrate: size === 1280 ? 4_000_000 : 1_600_000,
         latencyMode: 'realtime', avc: { format: 'annexb' },
       } satisfies VideoEncoderConfig
       try {
@@ -33,8 +35,8 @@ export class Pipeline {
   private readonly engine = new Engine()
   private readonly encoder: VideoEncoder
   private decoder!: VideoDecoder
-  private readonly input = document.createElement('canvas')
-  private readonly ctx = this.input.getContext('2d', { alpha: false })!
+  private readonly input: HTMLCanvasElement
+  private readonly ctx: CanvasRenderingContext2D
   private readonly output: CanvasRenderingContext2D
   private stopped = false
   private lastFrame = -Infinity
@@ -44,10 +46,13 @@ export class Pipeline {
   constructor(
     private readonly config: VideoEncoderConfig,
     canvas: HTMLCanvasElement,
+    input: HTMLCanvasElement,
     private readonly onFrame: () => void,
-    private readonly onRecovery: () => void,
+    private readonly onChange: (recovered: boolean) => void,
     private readonly onFailure: (message: string) => void,
   ) {
+    this.input = input
+    this.ctx = input.getContext('2d', { alpha: false })!
     canvas.width = this.input.width = config.width
     canvas.height = this.input.height = config.height
     this.output = canvas.getContext('2d', { alpha: false })!
@@ -65,11 +70,23 @@ export class Pipeline {
   }
 
   get effect() { return this.engine.effect() }
+  get comparing() { return this.engine.comparing() }
 
-  toggle(effect: Effect) { this.engine.toggle(effect) }
+  configure(stretch: number, autoCleanMs: number) { this.engine.configure(stretch, autoCleanMs) }
+  hold(effect: Effect, active: boolean) { this.engine.hold(effect, active, performance.now()) }
+  toggle(effect: Effect) { this.engine.toggle(effect, performance.now()) }
+  burst(duration: number) { this.engine.burst(performance.now(), duration) }
+  compare(active: boolean) { this.engine.compare(active) }
+  release() { this.engine.release(performance.now()) }
 
   capture(now: number, draw: (ctx: CanvasRenderingContext2D) => void) {
-    if (this.stopped || now - this.lastFrame < 32 || this.encoder.encodeQueueSize >= 2) return
+    if (this.stopped) return
+    const before = this.effect
+    if (this.engine.advance(now)) this.restartDecoder()
+    if (this.stopped) return
+    if (before !== this.effect) this.onChange(false)
+    if (now - this.lastFrame < 32 || this.encoder.encodeQueueSize >= 2 ||
+        !this.engine.can_capture(this.decoder.decodeQueueSize)) return
     this.lastFrame = now
     const timestamp = Math.round(now * 1000)
     try {
@@ -92,7 +109,7 @@ export class Pipeline {
     const before = this.effect
     const batch = this.engine.process(chunk.timestamp, chunk.type === 'key', bytes, this.decoder.decodeQueueSize)
     if (!batch) {
-      if (this.effect !== before) this.onRecovery()
+      if (this.effect !== before) this.onChange(true)
       return
     }
     try {
@@ -115,7 +132,7 @@ export class Pipeline {
     const decoder = new VideoDecoder({
       output: frame => {
         try {
-          if (!this.stopped && decoder === this.decoder && this.effect !== Effect.Freeze) {
+          if (!this.stopped && decoder === this.decoder && this.effect !== Effect.Break) {
             this.output.drawImage(frame, 0, 0)
             this.onFrame()
           }
@@ -133,6 +150,10 @@ export class Pipeline {
 
   reset() {
     this.engine.reset()
+    this.restartDecoder()
+  }
+
+  private restartDecoder() {
     try {
       this.replaceDecoder()
     } catch {
@@ -149,7 +170,7 @@ export class Pipeline {
       return
     }
     this.reset()
-    if (!this.stopped) this.onRecovery()
+    if (!this.stopped) this.onChange(true)
   }
 
   private fail(message: string) {

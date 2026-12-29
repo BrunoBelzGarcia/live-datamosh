@@ -4,6 +4,33 @@ export function stopTracks(stream?: MediaStream) {
   stream?.getTracks().forEach(track => track.stop())
 }
 
+// Pause the shared audio/video recorder so both tracks omit the same interval.
+export class Recording {
+  private start = performance.now()
+  private pausedAt?: number
+
+  constructor(private recorder: MediaRecorder) {}
+
+  get state() { return this.recorder.state }
+
+  skip(active: boolean) {
+    if (active && this.state === 'recording') {
+      this.recorder.pause()
+      this.pausedAt = performance.now()
+    } else if (!active && this.state === 'paused' && this.pausedAt !== undefined) {
+      this.recorder.resume()
+      this.start += performance.now() - this.pausedAt
+      this.pausedAt = undefined
+    }
+  }
+
+  elapsed(now: number) {
+    return Math.max(0, (this.pausedAt ?? now) - this.start)
+  }
+
+  stop() { this.recorder.stop() }
+}
+
 export async function record(canvas: HTMLCanvasElement, audio: boolean, done: (clip?: Blob) => void) {
   const stream = canvas.captureStream(30)
   try {
@@ -26,7 +53,7 @@ export async function record(canvas: HTMLCanvasElement, audio: boolean, done: (c
       done(failed || !chunks.length ? undefined : new Blob(chunks, { type }))
     }
     recorder.start(1000)
-    return recorder
+    return new Recording(recorder)
   } catch (error) {
     stopTracks(stream)
     throw error
